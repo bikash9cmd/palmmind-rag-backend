@@ -1,0 +1,13 @@
+Acme Analytics - Candidate Handbook
+
+About us. Acme Analytics is a fictional data company based in Lalitpur, Nepal, used here as sample content. It has 40 employees and builds reporting tools for retailers.
+
+Hiring process. Every candidate completes a 48-hour take-home task first. Shortlisted candidates are invited to a technical interview, which lasts 45 minutes and is held online over Google Meet. A final 20-minute culture interview follows with the hiring manager. Decisions are sent by email within five working days of the final interview.
+
+Interview slots. Interviews are scheduled Sunday to Thursday, between 10:00 and 17:00 Nepal time. Candidates can reschedule once, at least 24 hours before the slot.
+
+Compensation and benefits. The AI/ML intern position pays NPR 25,000 per month for three months. Interns who perform well are offered a full-time role. Benefits include a laptop, a monthly learning budget of NPR 3,000, and lunch on office days.
+
+Work arrangement. Interns work from the Lalitpur office three days a week and remotely for two. Core hours are 10:00 to 16:00.
+
+Contact. Questions about the process go to careers@acme-analytics.example.
