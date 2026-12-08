@@ -62,6 +62,28 @@ def test_upload_rejections(client: TestClient) -> None:
     assert client.get("/api/v1/documents").json() == []
 
 
+def test_duplicate_upload_is_rejected_but_another_strategy_is_allowed(client: TestClient) -> None:
+    first = upload(client, "pricing.txt", PRICING, "sentence")
+    again = client.post(
+        "/api/v1/documents",
+        files={"file": ("renamed.txt", PRICING.encode(), "text/plain")},
+        data={"chunking_strategy": "sentence"},
+    )
+    assert again.status_code == 409 and first["id"] in again.json()["detail"]
+    other = upload(client, "pricing.txt", PRICING, "fixed")  # same bytes, different strategy
+    assert {d["id"] for d in client.get("/api/v1/documents").json()} == {first["id"], other["id"]}
+
+
+def test_delete_removes_metadata_and_chunks(client: TestClient) -> None:
+    doc = upload(client, "hiring.txt", HIRING)
+    assert chat(client, "How long do interviews last?")["sources"]
+    assert client.delete(f"/api/v1/documents/{doc['id']}").status_code == 204
+    assert client.get(f"/api/v1/documents/{doc['id']}").status_code == 404
+    assert chat(client, "How long do interviews last?")["sources"] == []  # no orphaned chunks
+    assert client.delete(f"/api/v1/documents/{doc['id']}").status_code == 404
+    upload(client, "hiring.txt", HIRING)  # can be re-ingested after deletion
+
+
 # ---- conversational RAG --------------------------------------------------------------------------
 
 

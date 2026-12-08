@@ -20,6 +20,8 @@ class Document(Base):
     chunking_strategy: Mapped[str] = mapped_column(String(20))
     chunk_count: Mapped[int] = mapped_column(Integer)
     char_count: Mapped[int] = mapped_column(Integer)
+    # SHA-256 of the uploaded bytes: the same file with the same strategy is rejected as a duplicate.
+    content_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

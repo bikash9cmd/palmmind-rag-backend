@@ -49,13 +49,14 @@ curl localhost:8001/api/v1/bookings
 |---|---|---|
 | `POST` | `/api/v1/documents` | Multipart `file` (.pdf/.txt, ≤ 10 MB) + `chunking_strategy` → document metadata (201) |
 | `GET` | `/api/v1/documents`, `/api/v1/documents/{id}` | List / fetch metadata |
+| `DELETE` | `/api/v1/documents/{id}` | Remove a document's chunks (Qdrant) and metadata (204) |
 | `POST` | `/api/v1/chat` | `{session_id?, message}` → `{session_id, reply, intent, sources[], booking?, missing_fields[]}` |
 | `GET` / `DELETE` | `/api/v1/chat/{session_id}/history`, `/api/v1/chat/{session_id}` | Read / clear Redis memory |
 | `GET` | `/api/v1/bookings` | Stored bookings |
 | `GET` | `/health` | Checks PostgreSQL, Redis and Qdrant; 503 if any is down |
 
-Errors: 415 unsupported or unreadable file, 413 too large, 422 no extractable text or bad input, 503 when the
-LLM is unavailable. Nothing is written to memory on a 503, so the client can simply retry.
+Errors: 415 unsupported or unreadable file, 413 too large, 409 the same file was already ingested with the same
+strategy, 422 no extractable text or bad input, 503 when the LLM is unavailable. Nothing is written to memory on a 503, so the client can simply retry.
 
 ## Architecture
 
@@ -81,7 +82,9 @@ app/
 
 **Ingestion:** extract → chunk → embed → upsert to Qdrant → insert a metadata row in SQL. If the SQL insert
 fails, the vectors are deleted again, so Qdrant never holds chunks that the document list doesn't show. Point
-ids are deterministic (`uuid5(document_id, index)`).
+ids are deterministic (`uuid5(document_id, index)`). Uploading the same bytes again with the same strategy is
+rejected (409, SHA-256 of the file); the same file with the other strategy is allowed, so the two can be compared.
+Deleting removes the vectors first, then the row, so a failed delete can be retried and never leaves orphaned chunks.
 
 **One chat turn** (`app/services/chat.py`):
 
@@ -98,9 +101,10 @@ ids are deterministic (`uuid5(document_id, index)`).
 
 ## Design decisions
 
-- **Two chunking strategies.** `fixed` is a character window with overlap that ends on whitespace: sizes are
-  predictable, but it can cut a sentence. `sentence` packs whole sentences up to the size limit, respects
-  paragraphs and carries one sentence over as overlap: chunks read naturally, but sizes vary. A sentence longer
+- **Two chunking strategies.** `fixed` is a character window with overlap that starts and ends on word
+  boundaries: sizes are predictable, but it can cut a sentence. `sentence` packs whole sentences up to the size limit,
+  respects paragraphs and carries whole trailing sentences over as overlap (up to `CHUNK_OVERLAP` characters,
+  at least one): chunks read naturally, but sizes vary. A sentence longer
   than the limit falls back to a fixed split.
 - **Local embeddings (FastEmbed).** No API key, no per-request cost, no data leaves the machine. It sits behind
   an `Embedder` protocol, so a hosted model is a one-class swap.

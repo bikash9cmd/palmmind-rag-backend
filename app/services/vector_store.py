@@ -52,7 +52,8 @@ class QdrantVectorStore:
             raise ValueError("chunks and vectors must have the same length")
         points = [
             PointStruct(
-                # Deterministic ids: re-ingesting the same document overwrites instead of duplicating.
+                # Deterministic ids from (document, chunk index): retrying an upsert for the same
+                # document overwrites its points. Duplicate uploads are rejected earlier, by content hash.
                 id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{document_id}:{i}")),
                 vector=vector,
                 payload={"document_id": document_id, "filename": filename, "chunk_index": i, "text": chunk},

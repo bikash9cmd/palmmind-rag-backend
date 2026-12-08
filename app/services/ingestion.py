@@ -1,5 +1,6 @@
 """Document ingestion: extract -> chunk -> embed -> store vectors (Qdrant) -> store metadata (SQL)."""
 
+import hashlib
 import uuid
 
 from sqlalchemy import select
@@ -10,6 +11,17 @@ from app.services.chunking import ChunkingStrategy, get_chunker
 from app.services.embeddings import Embedder
 from app.services.extraction import EmptyDocumentError, extract_text
 from app.services.vector_store import QdrantVectorStore
+
+
+class DuplicateDocumentError(ValueError):
+    """The same file was already ingested with the same chunking strategy."""
+
+    def __init__(self, existing: Document) -> None:
+        super().__init__(
+            f"'{existing.filename}' was already ingested with the {existing.chunking_strategy} strategy "
+            f"(document {existing.id})"
+        )
+        self.existing = existing
 
 
 class IngestionService:
@@ -30,6 +42,14 @@ class IngestionService:
         data: bytes,
         strategy: ChunkingStrategy,
     ) -> Document:
+        digest = hashlib.sha256(data).hexdigest()
+        existing = session.scalars(
+            select(Document).where(
+                Document.content_sha256 == digest, Document.chunking_strategy == strategy.value
+            )
+        ).first()
+        if existing is not None:
+            raise DuplicateDocumentError(existing)
         text = extract_text(filename, data)
         chunks = get_chunker(strategy, self._chunk_size, self._chunk_overlap).split(text)
         if not chunks:
@@ -48,6 +68,7 @@ class IngestionService:
             chunking_strategy=strategy.value,
             chunk_count=len(chunks),
             char_count=len(text),
+            content_sha256=digest,
         )
         try:
             session.add(document)
@@ -66,3 +87,14 @@ class IngestionService:
     @staticmethod
     def get_document(session: Session, document_id: str) -> Document | None:
         return session.get(Document, document_id)
+
+    def delete_document(self, session: Session, document_id: str) -> bool:
+        """Vectors first, then metadata. If the SQL delete fails, the document is still listed (with no
+        chunks) and the delete can simply be retried; chunks never outlive their listing."""
+        document = session.get(Document, document_id)
+        if document is None:
+            return False
+        self._store.delete_document(document_id)
+        session.delete(document)
+        session.commit()
+        return True

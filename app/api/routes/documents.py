@@ -13,6 +13,7 @@ from app.services.extraction import (
     UnsupportedFileTypeError,
     file_extension,
 )
+from app.services.ingestion import DuplicateDocumentError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -45,6 +46,8 @@ def upload_document(
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
     except EmptyDocumentError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except DuplicateDocumentError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return DocumentOut.model_validate(document)
 
 
@@ -59,3 +62,10 @@ def get_document(document_id: str, container: ContainerDep, db: DbDep) -> Docume
     if document is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     return DocumentOut.model_validate(document)
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(document_id: str, container: ContainerDep, db: DbDep) -> None:
+    """Removes the document's chunks from Qdrant and its metadata row."""
+    if not container.ingestion.delete_document(db, document_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
