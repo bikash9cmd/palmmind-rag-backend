@@ -1,8 +1,9 @@
 """Two selectable chunking strategies.
 
 - fixed:    sliding character window with overlap. Predictable sizes; may cut mid-sentence.
-- sentence: packs whole sentences (and respects paragraph breaks) up to a size limit, carrying the
-            last sentence over as overlap. Chunks read naturally, sizes vary.
+- sentence: packs whole sentences (and respects paragraph breaks) up to a size limit, carrying whole
+            trailing sentences (up to the overlap in characters, at least one) into the next chunk.
+            Chunks read naturally, sizes vary.
 """
 
 import re
@@ -42,19 +43,27 @@ class FixedSizeChunker:
                 chunks.append(chunk)
             if end >= len(text):
                 break
-            start = max(end - self.overlap, start + 1)
+            start = self._next_start(text, start, end)
         return chunks
+
+    def _next_start(self, text: str, start: int, end: int) -> int:
+        """Step back by the overlap, then forward to the next word start so no chunk begins mid-word."""
+        nxt = max(end - self.overlap, start + 1)
+        if text[nxt - 1].isspace():
+            return nxt
+        space = text.find(" ", nxt, end)
+        return space + 1 if space != -1 else nxt
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?।])\s+")
 
 
 class SentenceChunker:
-    def __init__(self, max_chars: int, overlap_sentences: int = 1) -> None:
-        if max_chars <= 0 or overlap_sentences < 0:
-            raise ValueError("need max_chars > 0 and overlap_sentences >= 0")
+    def __init__(self, max_chars: int, overlap_chars: int = 0) -> None:
+        if max_chars <= 0 or not 0 <= overlap_chars < max_chars:
+            raise ValueError("need max_chars > 0 and 0 <= overlap_chars < max_chars")
         self.max_chars = max_chars
-        self.overlap_sentences = overlap_sentences
+        self.overlap_chars = overlap_chars
         self._fallback = FixedSizeChunker(max_chars, max_chars // 8)
 
     def split(self, text: str) -> list[str]:
@@ -71,13 +80,24 @@ class SentenceChunker:
                 continue
             if current and len(" ".join([*current, sentence])) > self.max_chars:
                 chunks.append(" ".join(current))
-                carried = current[-self.overlap_sentences :] if self.overlap_sentences else []
+                carried = self._carry(current)
                 # Never let the carried overlap alone push the next chunk over the limit.
                 current = carried if len(" ".join([*carried, sentence])) <= self.max_chars else []
             current.append(sentence)
         if current:
             chunks.append(" ".join(current))
         return chunks
+
+    def _carry(self, sentences: list[str]) -> list[str]:
+        """Trailing whole sentences that fit in overlap_chars; at least one when overlap is on."""
+        if not self.overlap_chars:
+            return []
+        carried = [sentences[-1]]
+        for sentence in reversed(sentences[:-1]):
+            if len(" ".join([sentence, *carried])) > self.overlap_chars:
+                break
+            carried.insert(0, sentence)
+        return carried
 
     @staticmethod
     def _sentences(text: str) -> list[str]:
@@ -91,4 +111,4 @@ class SentenceChunker:
 def get_chunker(strategy: ChunkingStrategy, chunk_size: int, overlap: int) -> Chunker:
     if strategy is ChunkingStrategy.FIXED:
         return FixedSizeChunker(chunk_size, overlap)
-    return SentenceChunker(chunk_size)
+    return SentenceChunker(chunk_size, overlap)

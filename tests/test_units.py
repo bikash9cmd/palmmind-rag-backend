@@ -28,6 +28,13 @@ def test_fixed_chunks_respect_size_overlap_and_cover_text() -> None:
     assert all(word in " ".join(chunks) for word in TEXT.split())
 
 
+def test_fixed_chunks_never_start_mid_word() -> None:
+    words = set(TEXT.split())
+    for size, overlap in [(200, 40), (150, 37), (90, 13)]:
+        for chunk in FixedSizeChunker(size, overlap).split(TEXT):
+            assert chunk.split()[0] in words, chunk[:30]
+
+
 def test_fixed_rejects_overlap_not_smaller_than_size() -> None:
     with pytest.raises(ValueError):
         FixedSizeChunker(100, 100)
@@ -39,6 +46,19 @@ def test_sentence_chunks_keep_sentences_whole() -> None:
     for i in range(60):
         sentence = f"Sentence number {i} talks about topic {i % 5}."
         assert any(sentence in c for c in chunks)
+
+
+def test_sentence_overlap_follows_the_configured_size() -> None:
+    def carried(chunks: list[str]) -> int:
+        # Sentences at the start of chunk 1 that also end chunk 0.
+        return sum(1 for i in range(60) if f"number {i} " in chunks[0] and f"number {i} " in chunks[1])
+
+    none = SentenceChunker(200, 0).split(TEXT)
+    one = SentenceChunker(200, 10).split(TEXT)  # smaller than a sentence: still carries one
+    two = SentenceChunker(200, 90).split(TEXT)  # ~40-char sentences: two fit
+    assert (carried(none), carried(one), carried(two)) == (0, 1, 2)
+    assert all(len(c) <= 200 for c in two)
+    assert get_chunker(ChunkingStrategy.SENTENCE, 200, 90).split(TEXT) == two
 
 
 def test_sentence_chunker_hard_splits_a_sentence_longer_than_the_limit() -> None:
